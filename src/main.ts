@@ -14,6 +14,7 @@ app.innerHTML = `
 <div class="factory">
   <section class="stage" aria-label="Marble run">
     <canvas class="view" aria-label="The toy factory marble run"></canvas>
+    <div class="flash" aria-hidden="true"></div>
     <div class="ticker" aria-hidden="true"></div>
     <div class="toasts" aria-live="polite"></div>
     <div class="palette" hidden>
@@ -416,7 +417,10 @@ function handleEvents(now: number): void {
 
 function onWinner(m: Marble, now: number): void {
   sound.fanfare();
-  renderer.flash = 0.85;
+  const flash = q<HTMLElement>('.flash');
+  flash.classList.remove('on');
+  void flash.offsetWidth;
+  flash.classList.add('on');
   renderer.burst(FINISH_X, FINISH_Y + 40, 'confetti', 160, undefined, 7);
   pulseUntil = now + 1400;
   photoPending = true;
@@ -741,6 +745,16 @@ function resize(): void {
   renderer.resize();
   toy.resize();
 }
+
+window.addEventListener('keydown', (e) => {
+  if (e.target instanceof HTMLElement && e.target.closest('button, input, a')) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const key = e.key.toLowerCase();
+  const act = key === ' ' || key === 'enter' ? 'start' : key === 's' ? 'slow' : key === 'c' ? 'cam' : key === 'n' ? 'seed' : key === 'm' ? 'sound' : '';
+  if (!act) return;
+  e.preventDefault();
+  btn(act).click();
+});
 
 window.addEventListener('resize', resize);
 new ResizeObserver(resize).observe(stage);

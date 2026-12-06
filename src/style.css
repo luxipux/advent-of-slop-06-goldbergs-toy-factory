@@ -213,6 +213,27 @@ i[style*='--c'] {
   }
 }
 
+.flash {
+  position: absolute;
+  inset: 0;
+  background: #fffdf4;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.flash.on {
+  animation: flash 0.7s ease-out;
+}
+
+@keyframes flash {
+  from {
+    opacity: 0.9;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 /* ------------------------------------------------------------ sandbox palette */
 
 .palette {
@@ -559,7 +580,7 @@ i[style*='--c'] {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 30px;
+  height: 29px;
   padding: 0 8px 0 4px;
   border-radius: 9px;
   font-weight: 700;
@@ -810,6 +831,41 @@ canvas.toy {
     width: auto;
     right: 10px;
     bottom: 70px;
+  }
+}
+
+@media (min-width: 861px) and (max-height: 760px) {
+  .panel {
+    padding-top: 38px;
+  }
+
+  .title h1 {
+    font-size: 1.25rem;
+  }
+
+  .title p {
+    display: none;
+  }
+
+  .title {
+    margin-bottom: 8px;
+  }
+
+  .card {
+    margin-bottom: 8px;
+    padding: 8px 10px 10px;
+  }
+
+  .card-head {
+    margin-bottom: 4px;
+  }
+
+  canvas.toy {
+    height: 150px;
+  }
+
+  .chip {
+    min-height: 32px;
   }
 }
 

@@ -63,7 +63,6 @@ export class Renderer {
   private gearSprites = new Map<string, HTMLCanvasElement>();
   private plankPattern: CanvasPattern | null = null;
   private bgGears: BgGear[] = [];
-  flash = 0;
   highlight: number | null = null; // bet marble
 
   constructor(canvas: HTMLCanvasElement) {
@@ -262,11 +261,6 @@ export class Renderer {
     this.drawFrame(ctx, visible);
     ctx.restore();
 
-    if (this.flash > 0) {
-      ctx.fillStyle = `rgba(255,255,250,${this.flash})`;
-      ctx.fillRect(0, 0, W, H);
-      this.flash = Math.max(0, this.flash - 0.04);
-    }
   }
 
   // ------------------------------------------------------------------ pieces of the factory
