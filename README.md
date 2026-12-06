@@ -6,7 +6,7 @@ My [Advent of AI Slop](https://advent-of-slop.quesma.com) entry for day 6, “Go
 
 ![Marbles at the conveyor, toymaking machines at work and a half-built robot](public/preview.png)
 
-A cozy Rube Goldberg toy factory built as a marble run, about 75 seconds from gate to bell. Four to six named,
+A cozy Rube Goldberg toy factory built as a marble run, just under a minute from gate to bell. Four to six named,
 numbered marbles race down a real 2D physics track: a domino run, a seesaw lever that sends each marble to the
 trampoline or the spinning paddle wheel, a brass funnel, a conveyor belt, a bucket on a counterweight, a toy
 train, a peg-and-gear garden, xylophone stairs that play a tune, a drawbridge, a flip-flop switch (express chute
@@ -49,8 +49,8 @@ or sound files apart from the share preview.
 Built in one session by **Claude Opus 5.5** (Anthropic), working as an agent in Claude (a cloud Linux workspace
 with shell, file and GitHub tools), from a prompt by the repository owner and a few follow-up requests (a longer
 track with plot twists, a clearer Start button, toymaking machines, cheering for a marble). The agent designed the
-track, ran hundreds of seeded races headlessly in Node to tune pacing (winner at about 73 s on average, about 12
-lead changes per race) until every race finished without jams, checked the page in a headless Chrome, and
+track, ran hundreds of seeded races headlessly in Node to tune pacing (about 12 lead changes per race), then sped the whole factory up by 30% so the
+winner arrives after about 56 seconds until every race finished without jams, checked the page in a headless Chrome, and
 committed in milestones.
 
 Notes from the build:

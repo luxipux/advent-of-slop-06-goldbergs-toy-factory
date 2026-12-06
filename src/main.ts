@@ -9,6 +9,9 @@ const app = document.querySelector<HTMLElement>('#app');
 if (app === null) throw new Error('Missing #app in index.html');
 
 const MAX_PIECES = 3;
+/** The factory runs 30% faster than its physics clock; times shown are real seconds. */
+const SPEED = 1.3;
+const secs = (ms: number) => ms / 1000 / SPEED;
 
 app.innerHTML = `
 <div class="factory">
@@ -336,15 +339,15 @@ function updateBoard(): void {
     lane.title = m.lane ? `took the ${m.lane === 'wheel' ? 'spinning wheel' : 'trampoline'} lane` : '';
     const status = label(li, '.status');
     if (m.finished) {
-      const t = m.finishTime / 1000;
-      status.textContent = winner && winner !== m ? `+${(t - winner.finishTime / 1000).toFixed(2)} s` : `${t.toFixed(2)} s`;
+      const t = secs(m.finishTime);
+      status.textContent = winner && winner !== m ? `+${(t - secs(winner.finishTime)).toFixed(2)} s` : `${t.toFixed(2)} s`;
     } else {
       if (!status.querySelector('.bar')) status.innerHTML = '<span class="bar"><span></span></span>';
       const pct = Math.max(2, Math.min(100, (m.progress / TRACK_LENGTH) * 100));
       label(status, '.bar > span').style.width = `${pct}%`;
     }
   });
-  clockEl.textContent = `${(race.time / 1000).toFixed(2)} s`;
+  clockEl.textContent = `${(secs(race.time)).toFixed(2)} s`;
   const mine = bet !== null ? standings.findIndex((m) => m.index === bet) : -1;
   ticker.innerHTML =
     race.state === 'ready'
@@ -495,7 +498,7 @@ function handleEvents(now: number): void {
         if (e.place === 1) onWinner(m, now);
         else if (e.place === 2) {
           const w = race.marbles[race.finishOrder[0] ?? -1];
-          if (w) photoSub.innerHTML = `<b style="color:${w.color}">${w.name}</b> beats ${m.name} by ${((m.finishTime - w.finishTime) / 1000).toFixed(2)} s`;
+          if (w) photoSub.innerHTML = `<b style="color:${w.color}">${w.name}</b> beats ${m.name} by ${secs(m.finishTime - w.finishTime).toFixed(2)} s`;
         }
         break;
       }
@@ -512,7 +515,7 @@ function onWinner(m: Marble, now: number): void {
   renderer.burst(FINISH_X, FINISH_Y + 40, 'confetti', 160, undefined, 7);
   pulseUntil = now + 1400;
   photoPending = true;
-  photoSub.innerHTML = `<b style="color:${m.color}">${m.name}</b> · No. ${m.number} · ${(m.finishTime / 1000).toFixed(2)} s`;
+  photoSub.innerHTML = `<b style="color:${m.color}">${m.name}</b> · No. ${m.number} · ${(secs(m.finishTime)).toFixed(2)} s`;
   toy.finalizeHeart(m.lane === 'wheel' ? 'gear' : m.lane === 'trampoline' ? 'spring' : null, now);
   const mine = m.index === bet;
   toy.wrap(now, m.name, m.color, mine);
@@ -563,7 +566,7 @@ function showResults(): void {
       <h3>${w.name} wins race ${seedText}!</h3>
       <ol>${order
         .slice(0, 3)
-        .map((m, i) => `<li><span>${medals[i]}</span><i style="--c:${m.color}">${m.number}</i>${m.name}<em>${(m.finishTime / 1000).toFixed(2)} s</em></li>`)
+        .map((m, i) => `<li><span>${medals[i]}</span><i style="--c:${m.color}">${m.number}</i>${m.name}<em>${(secs(m.finishTime)).toFixed(2)} s</em></li>`)
         .join('')}</ol>
       ${betLine}
       <div class="results-actions"><button data-r="again">↺ Replay</button><button data-r="new">🎲 New race</button><button data-r="close">✕</button></div>
@@ -796,7 +799,7 @@ function frame(now: number): void {
   last = now;
   const pulse = now < pulseUntil;
   const timeScale = pulse ? 0.22 : slow ? 0.3 : 1;
-  acc += dt * timeScale;
+  acc += dt * timeScale * SPEED;
   let n = 0;
   while (acc >= STEP_MS && n < 8) {
     race.step();
