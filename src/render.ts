@@ -45,11 +45,11 @@ const PLAQUES: { id: ContraptionId; x: number; y: number }[] = [
   { id: 'seesaw', x: 800, y: 412 },
   { id: 'trampoline', x: 300, y: 640 },
   { id: 'wheel', x: 900, y: 556 },
-  { id: 'funnel', x: 520, y: 1000 },
+  { id: 'funnel', x: 420, y: 1050 },
   { id: 'conveyor', x: 700, y: 1196 },
   { id: 'bucket', x: 780, y: 1300 },
   { id: 'train', x: 600, y: 1470 },
-  { id: 'bell', x: 200, y: 1960 },
+  { id: 'bell', x: 190, y: 1930 },
 ];
 
 export class Renderer {
@@ -77,7 +77,7 @@ export class Renderer {
       seed = (seed * 16807) % 2147483647;
       return seed / 2147483647;
     };
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 20; i++) {
       const r = 30 + rnd() * 90;
       this.bgGears.push({
         x: rnd() * WORLD_W,
@@ -211,7 +211,7 @@ export class Renderer {
       const sy = (g.y - cam.y) * cam.scale * g.depth + H / 2;
       const r = g.r * cam.scale * g.depth;
       if (sx < -r - 10 || sx > W + r + 10 || sy < -r - 10 || sy > H + r + 10) continue;
-      const sprite = this.gearSprite(g.r, g.teeth, g.color, 0.55);
+      const sprite = this.gearSprite(g.r, g.teeth, g.color, 0.32);
       ctx.save();
       ctx.translate(sx, sy);
       ctx.rotate(clock * 0.001 * g.speed);
@@ -873,10 +873,6 @@ export class Renderer {
     }
     ctx.lineTo(60, 1990);
     ctx.fill();
-    ctx.fillStyle = INK;
-    ctx.font = '800 16px "Trebuchet MS", system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('FINISH', 190, 1976);
     // Gift tray.
     ctx.fillStyle = 'rgba(247,224,139,0.5)';
     roundRect(ctx, 44, 2090, 280, 50, 10);
