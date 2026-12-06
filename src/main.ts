@@ -49,7 +49,7 @@ app.innerHTML = `
     </div>
     <nav class="controls" aria-label="Race controls">
       <button class="ctl primary" data-act="start"><b>▶</b><span>Start</span></button>
-      <button class="ctl" data-act="slow" aria-pressed="false"><b>🐢</b><span>Slow-mo</span></button>
+      <button class="ctl speed" data-act="slow" aria-pressed="false" title="Playback speed: the result is the same at any speed"><b>⏩</b><span>1×</span></button>
       <button class="ctl" data-act="cam" aria-pressed="false"><b>🎥</b><span>Follow</span></button>
       <button class="ctl" data-act="seed" title="New random race"><b>🎲</b><span class="seed-text"></span></button>
       <button class="ctl" data-act="sandbox" aria-pressed="false"><b>🧰</b><span>Sandbox</span></button>
@@ -119,7 +119,9 @@ let marbleCount = 6;
 let pieces: Piece[] = [];
 let race = new Race({ seed: hashSeed(seedText), marbleCount, pieces });
 let bet: number | null = null;
-let slow = false;
+const SPEEDS = [1, 2, 3, 0.5];
+let speedIndex = 0;
+const playback = () => SPEEDS[speedIndex] ?? 1;
 let camMode: 'follow' | 'mine' | 'full' = 'follow';
 let lastLeadToast = 0;
 let lastLeadMarble = -1;
@@ -198,7 +200,7 @@ btn('start').addEventListener('click', () => {
 });
 
 btn('slow').addEventListener('click', () => {
-  slow = !slow;
+  speedIndex = (speedIndex + 1) % SPEEDS.length;
   updateControls();
 });
 
@@ -250,7 +252,10 @@ function updateControls(): void {
   label(start, 'b').textContent = ready ? '▶' : '↺';
   label(start, 'span').textContent = ready ? 'Start' : 'Reset';
   start.title = ready ? 'Open the gate' : 'Run the same race again';
-  btn('slow').setAttribute('aria-pressed', String(slow));
+  const sp = playback();
+  btn('slow').setAttribute('aria-pressed', String(sp !== 1));
+  label(btn('slow'), 'b').textContent = sp < 1 ? '🐢' : sp > 1 ? '⏩' : '▶︎';
+  label(btn('slow'), 'span').textContent = sp < 1 ? '½× slow-mo' : `${sp}×`;
   btn('cam').setAttribute('aria-pressed', String(camMode !== 'follow'));
   label(btn('cam'), 'span').textContent = camMode === 'follow' ? 'Follow leader' : camMode === 'mine' ? 'Follow mine' : 'Full view';
   btn('cam').title = 'Camera: follow the leader, follow your marble, or the whole factory';
@@ -798,18 +803,19 @@ function frame(now: number): void {
   const dt = Math.min(100, now - last);
   last = now;
   const pulse = now < pulseUntil;
-  const timeScale = pulse ? 0.22 : slow ? 0.3 : 1;
+  // The photo finish always plays in slow motion, whatever the playback speed.
+  const timeScale = pulse ? 0.22 : playback();
   acc += dt * timeScale * SPEED;
   let n = 0;
-  while (acc >= STEP_MS && n < 8) {
+  while (acc >= STEP_MS && n < 24) {
     race.step();
     acc -= STEP_MS;
     n++;
   }
-  if (n >= 8) acc = 0;
+  if (n >= 24) acc = 0;
   handleEvents(now);
   updateCamera(dt);
-  renderer.updateParticles((dt / 16.67) * (pulse ? 0.35 : slow ? 0.5 : 1));
+  renderer.updateParticles((dt / 16.67) * (pulse ? 0.35 : Math.min(playback(), 1.5)));
   renderer.draw(race, cam, now, true, sandbox && race.state === 'ready', hoverPiece);
   if (photoPending) {
     // Snap once the winner is in the picture (or give up waiting after a moment).

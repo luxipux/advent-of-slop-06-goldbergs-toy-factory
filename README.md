@@ -27,12 +27,12 @@ skates, medal, polka dots and antenna. When the winner rings the bell, the robot
   dancing robot. Your cheer record is kept in this browser.
 - **Start / Reset**: Reset replays the exact same race (seeded, fixed time step).
 - **🎲 Seed**: a new random race. The seed is in the address (`#kora-417`), so a race can be shared.
-- **Slow-mo**, **camera** (follow the leader, follow your marble, or the whole factory; drag or scroll to look
+- **Speed** 1×, 2×, 3× or ½× slow-mo, switchable mid-race; the result is the same at any speed. **Camera** (follow the leader, follow your marble, or the whole factory; drag or scroll to look
   around), **Sound** (muted by default).
 - **Sandbox**: drag up to three pieces onto the track before the race (ramp, bumper, fan). Tap a piece to turn it,
   and drag it off the track to remove it.
 - Live leaderboard, twist and lead-change announcements, photo-finish polaroid, confetti and a results card.
-- Keyboard: Space start/reset, S slow-mo, C camera, N new race, M sound.
+- Keyboard: Space start/reset, S speed, C camera, N new race, M sound.
 
 All graphics are drawn in code on a canvas, and all sounds are synthesized with WebAudio: there are no image
 or sound files apart from the share preview.
