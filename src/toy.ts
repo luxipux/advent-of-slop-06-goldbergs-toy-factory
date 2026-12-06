@@ -23,11 +23,11 @@ export const PART_NAMES: Record<PartId, string> = {
   head: 'head',
   face: 'face',
   bowtie: 'bow tie',
-  key: 'wind-up key',
+  key: 'key',
   stripes: 'stripes',
   skates: 'skates',
   medal: 'medal',
-  dots: 'polka dots',
+  dots: 'dots',
   antenna: 'antenna',
 };
 

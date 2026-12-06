@@ -49,6 +49,7 @@ button:disabled {
 /* ------------------------------------------------------------ stage */
 
 .stage {
+  container: stage / inline-size;
   position: relative;
   overflow: hidden;
   border-right: 10px solid var(--wood-dark);
@@ -69,6 +70,8 @@ canvas.view {
   bottom: 14px;
   transform: translateX(-50%);
   display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
   gap: 6px;
   padding: 7px;
   background: linear-gradient(var(--wood-light), var(--wood));
@@ -231,6 +234,27 @@ i[style*='--c'] {
   }
   to {
     opacity: 0;
+  }
+}
+
+/* Narrow race area (phones, split screens, "desktop site" on a phone): icons only. */
+@container stage (max-width: 860px) {
+  .ctl:not(.primary):not(.speed) span {
+    display: none;
+  }
+
+  .ctl {
+    padding: 0 11px;
+  }
+
+  .polaroid {
+    width: 200px;
+  }
+
+  .photo {
+    top: auto;
+    bottom: 84px;
+    right: 10px;
   }
 }
 
@@ -787,7 +811,7 @@ i[style*='--c'] {
 
 .workshop-body {
   display: grid;
-  grid-template-columns: 136px 1fr;
+  grid-template-columns: 136px minmax(0, 1fr);
   gap: 10px;
   align-items: center;
 }
@@ -805,7 +829,7 @@ canvas.toy {
 
 .parts {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 0 4px;
   margin: 0;
   padding: 0;
@@ -817,8 +841,10 @@ canvas.toy {
 .parts li {
   position: relative;
   display: flex;
-  align-items: baseline;
-  gap: 5px;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
   padding: 1px 0 1px 14px;
   color: var(--ink-soft);
   white-space: nowrap;
@@ -836,11 +862,14 @@ canvas.toy {
 }
 
 .parts li.built::before {
-  background: var(--brass);
+  /* The bullet takes the colour of the marble that built the part. */
+  background: var(--b, var(--brass));
   border-color: var(--brass-dark);
 }
 
 .parts b {
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--ink);
   text-transform: capitalize;
 }
@@ -925,7 +954,7 @@ canvas.toy {
   }
 }
 
-@media (max-width: 560px) {
+@container stage (max-width: 560px) {
   .controls {
     gap: 4px;
     padding: 5px;
@@ -1008,7 +1037,7 @@ canvas.toy {
   }
 }
 
-@media (max-width: 560px) {
+@container stage (max-width: 560px) {
   .start-card {
     bottom: 66px;
     padding: 10px 10px 8px;

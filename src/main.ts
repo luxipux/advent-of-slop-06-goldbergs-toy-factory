@@ -377,7 +377,8 @@ function renderParts(): void {
       const built = toy.parts.get(p);
       const sources = (byPart.get(p) ?? []).map((id) => CONTRAPTIONS[id].label).join(' / ');
       li.className = built ? 'built' : '';
-      li.innerHTML = `<b>${PART_NAMES[p]}</b>${built ? `<i style="--c:${built.byColor}"></i>` : ''}`;
+      li.innerHTML = `<b>${PART_NAMES[p]}</b>`;
+      if (built) li.style.setProperty('--b', built.byColor);
       li.title = built ? `Made when ${built.by} tripped the ${sources}` : `Made by the ${sources}`;
       return li;
     }),
