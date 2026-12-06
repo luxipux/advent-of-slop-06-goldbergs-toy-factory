@@ -1,5 +1,5 @@
 {
-  "name": "advent-of-slop-entry",
+  "name": "goldbergs-toy-factory",
   "type": "module",
   "private": true,
   "scripts": {
@@ -8,6 +8,9 @@
     "preview": "vite preview"
   },
   "packageManager": "pnpm@11.5.2",
+  "dependencies": {
+    "matter-js": "0.20.0"
+  },
   "devDependencies": {
     "typescript": "^7.0.2",
     "vite": "^8.3.8"
