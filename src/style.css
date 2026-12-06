@@ -22,3 +22,12 @@ canvas.view {
   bottom: 12px;
   left: 12px;
 }
+canvas.toy {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  width: 200px;
+  height: 230px;
+  background: rgba(255, 248, 232, 0.85);
+  border-radius: 12px;
+}
