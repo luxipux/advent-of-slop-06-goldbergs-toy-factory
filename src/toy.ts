@@ -7,11 +7,13 @@ export type HeartVariant = 'spring' | 'gear';
 
 interface BuiltPart {
   at: number;
+  /** When the part reaches the assembly bench in the factory. */
+  arrive: number;
   by: string;
   byColor: string;
 }
 
-export const PART_ORDER: PartId[] = ['feet', 'legs', 'heart', 'torso', 'arms', 'head', 'face', 'antenna'];
+export const PART_ORDER: PartId[] = ['feet', 'legs', 'heart', 'torso', 'arms', 'head', 'face', 'bowtie', 'key', 'stripes', 'skates', 'medal', 'dots', 'antenna'];
 export const PART_NAMES: Record<PartId, string> = {
   feet: 'feet',
   legs: 'legs',
@@ -20,6 +22,12 @@ export const PART_NAMES: Record<PartId, string> = {
   arms: 'arms',
   head: 'head',
   face: 'face',
+  bowtie: 'bow tie',
+  key: 'wind-up key',
+  stripes: 'stripes',
+  skates: 'skates',
+  medal: 'medal',
+  dots: 'polka dots',
   antenna: 'antenna',
 };
 
@@ -37,6 +45,8 @@ export class Toy {
   wrappedAt = -1;
   winnerName = '';
   winnerColor = '';
+  /** The winner was the marble you cheered for: golden box and a little dance. */
+  golden = false;
   private colors: string[] = PASTELS.slice();
   private w = 0;
   private h = 0;
@@ -52,13 +62,14 @@ export class Toy {
     this.wrappedAt = -1;
     this.heartSwapAt = -1;
     this.heart = 'spring';
+    this.golden = false;
     this.colors = shuffle(mulberry32(seed ^ 0x5eed), PASTELS);
   }
 
-  build(part: PartId, now: number, by: string, byColor: string, heart?: HeartVariant): void {
+  build(part: PartId, now: number, by: string, byColor: string, heart?: HeartVariant, arrive = now): void {
     if (this.parts.has(part)) return;
     if (heart) this.heart = heart;
-    this.parts.set(part, { at: now, by, byColor });
+    this.parts.set(part, { at: now, arrive, by, byColor });
   }
 
   /** At the finish the heart follows the winner's lane; a little poof if it changes. */
@@ -71,8 +82,13 @@ export class Toy {
     }
   }
 
-  wrap(now: number, winnerName: string, winnerColor: string): void {
-    for (const p of PART_ORDER) if (!this.parts.has(p)) this.parts.set(p, { at: now, by: winnerName, byColor: winnerColor });
+  wrap(now: number, winnerName: string, winnerColor: string, golden = false): void {
+    for (const p of PART_ORDER) {
+      const built = this.parts.get(p);
+      if (!built) this.parts.set(p, { at: now, arrive: now, by: winnerName, byColor: winnerColor });
+      else built.arrive = Math.min(built.arrive, now);
+    }
+    this.golden = golden;
     this.wrappedAt = now;
     this.winnerName = winnerName;
     this.winnerColor = winnerColor;
@@ -101,30 +117,38 @@ export class Toy {
     ctx.save();
     ctx.translate(this.w / 2, this.h - 16);
     ctx.scale(s, s);
+    this.paint(ctx, now, false);
+    ctx.restore();
+  }
 
+  /** Draws the robot (and gift box) standing at the origin, about 230 units tall. */
+  paint(ctx: CanvasRenderingContext2D, now: number, bench: boolean): void {
     const wrapT = this.wrappedAt >= 0 ? (now - this.wrappedAt) / 1000 : -1;
     // Robot rises out of the gift box after the lid pops.
     let lift = 0;
     if (wrapT >= 0) lift = wrapT < 0.6 ? 0 : -Math.min(1, (wrapT - 0.6) / 0.35) * 34 + Math.max(0, Math.sin((wrapT - 0.95) * 9)) * Math.exp(-(wrapT - 0.95) * 3) * 10;
+    if (this.golden && wrapT > 1.2) lift -= Math.abs(Math.sin(now * 0.008)) * 12;
     if (wrapT >= 0) this.drawBoxBack(ctx, wrapT);
     ctx.save();
     ctx.translate(0, lift);
-    if (wrapT < 0 || wrapT >= 0.6) this.drawRobot(ctx, now);
+    if (this.golden && wrapT > 1.2) ctx.rotate(Math.sin(now * 0.008) * 0.08);
+    if (wrapT < 0 || wrapT >= 0.6) this.drawRobot(ctx, now, bench);
     ctx.restore();
     if (wrapT >= 0) this.drawBoxFront(ctx, wrapT, now);
-    ctx.restore();
   }
 
-  private pop(part: PartId, now: number): number {
+  private pop(part: PartId, now: number, bench: boolean): number {
     const p = this.parts.get(part);
     if (!p) return 0;
-    const t = (now - p.at) / 450;
+    const at = bench ? p.arrive : p.at;
+    if (now < at) return 0;
+    const t = (now - at) / 450;
     if (t >= 1) return 1;
     // Overshoot pop.
     return Math.max(0.01, 1 + Math.sin(t * Math.PI) * 0.25 - (1 - t) * (1 - t) * 1.0);
   }
 
-  private drawRobot(ctx: CanvasRenderingContext2D, now: number): void {
+  private drawRobot(ctx: CanvasRenderingContext2D, now: number, bench: boolean): void {
     const c = (i: number) => this.colors[i] ?? '#a9cdf0';
     const cLegs = c(0);
     const cBody = c(1);
@@ -141,7 +165,7 @@ export class Toy {
       ctx.restore();
     };
     const part = (id: PartId, cx: number, cy: number, shape: () => void, paint: () => void) => {
-      const k = this.pop(id, now);
+      const k = this.pop(id, now, bench);
       if (k === 0) {
         ghost(shape);
         return;
@@ -231,6 +255,37 @@ export class Toy {
       },
     );
 
+    // Roller skates under the feet.
+    part(
+      'skates',
+      0,
+      0,
+      () => {
+        ctx.beginPath();
+        for (const x of [-34, -12, 12, 34]) {
+          ctx.moveTo(x + 5, 2);
+          ctx.arc(x, 2, 5, 0, Math.PI * 2);
+        }
+      },
+      () => {
+        ctx.fillStyle = '#9aa5b1';
+        ctx.fillRect(-42, -5, 38, 4);
+        ctx.fillRect(4, -5, 38, 4);
+        for (const x of [-34, -12, 12, 34]) {
+          ctx.save();
+          ctx.translate(x, 2);
+          ctx.rotate(now * 0.01);
+          ctx.fillStyle = '#e0566e';
+          ctx.beginPath();
+          ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fff8e8';
+          ctx.fillRect(-1, -4, 2, 8);
+          ctx.restore();
+        }
+      },
+    );
+
     // Arms (behind the torso edge).
     part(
       'arms',
@@ -302,6 +357,83 @@ export class Toy {
       },
     );
 
+    // Painted stripes across the body, above and below the chest window.
+    part(
+      'stripes',
+      0,
+      -96,
+      () => {
+        ctx.beginPath();
+        ctx.rect(-50, -129, 100, 7);
+        ctx.rect(-50, -72, 100, 7);
+      },
+      () => {
+        ctx.fillStyle = c(4);
+        ctx.fillRect(-50, -129, 100, 7);
+        ctx.fillRect(-50, -72, 100, 7);
+        ctx.fillStyle = 'rgba(255,255,255,0.6)';
+        for (let x = -46; x < 46; x += 12) {
+          ctx.fillRect(x, -127, 5, 3);
+          ctx.fillRect(x + 6, -70, 5, 3);
+        }
+      },
+    );
+
+    // A star medal on the chest.
+    part(
+      'medal',
+      -37,
+      -104,
+      () => {
+        ctx.beginPath();
+        ctx.arc(-37, -100, 8, 0, Math.PI * 2);
+      },
+      () => {
+        ctx.fillStyle = '#5b8def';
+        ctx.beginPath();
+        ctx.moveTo(-41, -122);
+        ctx.lineTo(-33, -122);
+        ctx.lineTo(-35, -108);
+        ctx.lineTo(-39, -108);
+        ctx.fill();
+        ctx.fillStyle = '#ffcf4a';
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
+          const rr = i % 2 ? 3.5 : 8;
+          ctx.lineTo(-37 + Math.cos(a) * rr, -100 + Math.sin(a) * rr);
+        }
+        ctx.fill();
+        ctx.strokeStyle = '#9c7124';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      },
+    );
+
+    // Wind-up key on the side, turning slowly.
+    part(
+      'key',
+      62,
+      -100,
+      () => {
+        ctx.beginPath();
+        ctx.rect(50, -103, 12, 6);
+        ctx.ellipse(70, -100, 6, 12, 0, 0, Math.PI * 2);
+      },
+      () => {
+        ctx.fillStyle = BRASS;
+        ctx.fillRect(48, -103, 14, 6);
+        ctx.save();
+        ctx.translate(66, -100);
+        ctx.scale(Math.cos(now * 0.004), 1);
+        ctx.beginPath();
+        ctx.ellipse(-6, 0, 6, 12, 0, 0, Math.PI * 2);
+        ctx.ellipse(6, 0, 6, 12, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      },
+    );
+
     // Heart in the chest window: a spring (trampoline) or a gear (spinning wheel).
     const swap = this.heartSwapAt >= 0 ? (now - this.heartSwapAt) / 500 : 2;
     part(
@@ -370,6 +502,42 @@ export class Toy {
       },
     );
 
+    // Polka dots painted on the head.
+    part(
+      'dots',
+      0,
+      -160,
+      () => {
+        ctx.beginPath();
+        for (const [x, y] of [
+          [-26, -170],
+          [24, -171],
+          [-29, -137],
+          [28, -138],
+          [0, -174],
+        ] as const) {
+          ctx.moveTo(x + 3, y);
+          ctx.arc(x, y, 3, 0, Math.PI * 2);
+        }
+      },
+      () => {
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        for (const [x, y, r] of [
+          [-26, -170, 3.5],
+          [24, -171, 3],
+          [-29, -137, 2.5],
+          [28, -138, 3.5],
+          [0, -174, 2.5],
+          [-16, -134, 2],
+          [14, -133, 2],
+        ] as const) {
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      },
+    );
+
     // Face.
     part(
       'face',
@@ -413,6 +581,38 @@ export class Toy {
         ctx.stroke();
       },
     );
+    this.drawBowtie(ctx, now, bench);
+  }
+
+  private drawBowtie(ctx: CanvasRenderingContext2D, now: number, bench: boolean): void {
+    const k = this.pop('bowtie', now, bench);
+    if (k === 0) return;
+    ctx.save();
+    ctx.translate(0, -129);
+    ctx.scale(k, k);
+    ctx.fillStyle = '#e0566e';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-15, -8);
+    ctx.lineTo(-15, 8);
+    ctx.closePath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(15, -8);
+    ctx.lineTo(15, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#fff8e8';
+    for (const x of [-10, 9]) {
+      ctx.beginPath();
+      ctx.arc(x, -2, 1.5, 0, Math.PI * 2);
+      ctx.arc(x + 1, 3, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#b8455a';
+    ctx.beginPath();
+    ctx.arc(0, 0, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   private drawBoxBack(ctx: CanvasRenderingContext2D, t: number): void {
@@ -425,7 +625,7 @@ export class Toy {
   private drawBoxFront(ctx: CanvasRenderingContext2D, t: number, now: number): void {
     const rise = Math.min(1, t / 0.35);
     const boxH = t < 0.6 ? 230 * rise : 80;
-    const color = '#e0566e';
+    const color = this.golden ? '#e8b931' : '#e0566e';
     const y0 = -boxH;
     ctx.save();
     // Box.
@@ -471,7 +671,7 @@ export class Toy {
     }
     // Lid: on top while closed, then pops off and spins away.
     if (t < 0.6) {
-      ctx.fillStyle = '#c93d55';
+      ctx.fillStyle = this.golden ? '#c9971c' : '#c93d55';
       roundRect(ctx, -70, y0 - 14, 140, 18, 5);
       ctx.fill();
       ctx.fillStyle = '#f7e08b';
@@ -483,7 +683,7 @@ export class Toy {
       ctx.translate(70 * k, -230 - 120 * k + 260 * k * k);
       ctx.rotate(k * 5);
       ctx.globalAlpha = Math.max(0, 1 - k);
-      ctx.fillStyle = '#c93d55';
+      ctx.fillStyle = this.golden ? '#c9971c' : '#c93d55';
       roundRect(ctx, -70, -9, 140, 18, 5);
       ctx.fill();
       this.drawBow(ctx, 0, -10, 1, '#f7e08b');

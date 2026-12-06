@@ -1,5 +1,5 @@
 import './style.css';
-import { Race, STEP_MS, WORLD_W, WORLD_H, FINISH_X, FINISH_Y, TRACK_LENGTH, CONTRAPTIONS, type Piece, type PieceKind, type Marble, type ContraptionId } from './world';
+import { Race, STEP_MS, WORLD_W, WORLD_H, FINISH_X, FINISH_Y, TRACK_LENGTH, CONTRAPTIONS, type Piece, type PieceKind, type Marble, type ContraptionId, type TwistKind } from './world';
 import { Renderer, type Camera } from './render';
 import { hashSeed, randomSeedText } from './rng';
 import { Toy, PART_ORDER, PART_NAMES } from './toy';
@@ -35,6 +35,15 @@ app.innerHTML = `
       </div>
     </div>
     <div class="results" hidden></div>
+    <div class="cheer-win" hidden></div>
+    <div class="start-card">
+      <p class="start-kicker">Goldberg’s Toy Factory</p>
+      <h2>Who will build today’s toy?</h2>
+      <p class="start-sub">Cheer for a marble, then open the gate.</p>
+      <div class="chips start-chips"></div>
+      <button class="big-start">▶ Start the race</button>
+      <p class="start-hint">Space also starts · 🧰 Sandbox adds your own pieces</p>
+    </div>
     <nav class="controls" aria-label="Race controls">
       <button class="ctl primary" data-act="start"><b>▶</b><span>Start</span></button>
       <button class="ctl" data-act="slow" aria-pressed="false"><b>🐢</b><span>Slow-mo</span></button>
@@ -50,8 +59,8 @@ app.innerHTML = `
       <p>Marble Race · every contraption a marble trips builds a piece of today’s toy</p>
     </header>
     <section class="card bet">
-      <div class="card-head"><h2>Bet on a marble</h2><div class="count" role="group" aria-label="Number of marbles"><button data-n="4">4</button><button data-n="5">5</button><button data-n="6">6</button></div></div>
-      <div class="chips"></div>
+      <div class="card-head"><h2>Cheer for a marble</h2><div class="count" role="group" aria-label="Number of marbles"><button data-n="4">4</button><button data-n="5">5</button><button data-n="6">6</button></div></div>
+      <div class="chips panel-chips"></div>
       <p class="bet-note"></p>
     </section>
     <section class="card board">
@@ -83,7 +92,9 @@ const photo = q<HTMLElement>('.photo');
 const photoImg = q<HTMLImageElement>('.photo img');
 const photoSub = q<HTMLElement>('.photo-sub');
 const results = q<HTMLElement>('.results');
-const chips = q<HTMLElement>('.chips');
+const chipBoxes = [q<HTMLElement>('.panel-chips'), q<HTMLElement>('.start-chips')];
+const startCard = q<HTMLElement>('.start-card');
+const cheerWin = q<HTMLElement>('.cheer-win');
 const betNote = q<HTMLElement>('.bet-note');
 const rows = q<HTMLOListElement>('.rows');
 const clockEl = q<HTMLElement>('.clock');
@@ -94,6 +105,7 @@ const label = (b: HTMLElement, sel: string) => b.querySelector(sel) as HTMLEleme
 
 const renderer = new Renderer(canvas);
 const toy = new Toy(q<HTMLCanvasElement>('canvas.toy'));
+renderer.toy = toy;
 const sound = new Sound();
 
 // ------------------------------------------------------------------ state
@@ -105,7 +117,9 @@ let pieces: Piece[] = [];
 let race = new Race({ seed: hashSeed(seedText), marbleCount, pieces });
 let bet: number | null = null;
 let slow = false;
-let camMode: 'follow' | 'full' = 'follow';
+let camMode: 'follow' | 'mine' | 'full' = 'follow';
+let lastLeadToast = 0;
+let lastLeadMarble = -1;
 let sandbox = false;
 const cam: Camera = { x: 330, y: 230, scale: 1 };
 let manualPan: { x: number; y: number } | null = null;
@@ -145,6 +159,8 @@ function rebuild(): void {
   if (bet !== null && bet >= race.marbles.length) bet = null;
   renderer.highlight = bet;
   renderer.particles = [];
+  renderer.clearShipments();
+  cheerWin.hidden = true;
   photoPending = false;
   pulseUntil = 0;
   shownResults = false;
@@ -183,8 +199,10 @@ btn('slow').addEventListener('click', () => {
   updateControls();
 });
 
+q<HTMLButtonElement>('.big-start').addEventListener('click', () => btn('start').click());
+
 btn('cam').addEventListener('click', () => {
-  camMode = camMode === 'follow' ? 'full' : 'follow';
+  camMode = camMode === 'follow' ? (bet !== null ? 'mine' : 'full') : camMode === 'mine' ? 'full' : 'follow';
   manualPan = null;
   updateControls();
 });
@@ -230,8 +248,11 @@ function updateControls(): void {
   label(start, 'span').textContent = ready ? 'Start' : 'Reset';
   start.title = ready ? 'Open the gate' : 'Run the same race again';
   btn('slow').setAttribute('aria-pressed', String(slow));
-  btn('cam').setAttribute('aria-pressed', String(camMode === 'full'));
-  label(btn('cam'), 'span').textContent = camMode === 'follow' ? 'Follow' : 'Full view';
+  btn('cam').setAttribute('aria-pressed', String(camMode !== 'follow'));
+  label(btn('cam'), 'span').textContent = camMode === 'follow' ? 'Follow leader' : camMode === 'mine' ? 'Follow mine' : 'Full view';
+  btn('cam').title = 'Camera: follow the leader, follow your marble, or the whole factory';
+  startCard.hidden = !ready || sandbox;
+  start.classList.toggle('pulse', ready && !sandbox);
   btn('sandbox').setAttribute('aria-pressed', String(sandbox));
   btn('sound').setAttribute('aria-pressed', String(!sound.muted));
   label(btn('sound'), 'b').textContent = sound.muted ? '🔇' : '🔊';
@@ -243,7 +264,7 @@ function updateControls(): void {
     b.classList.toggle('on', Number(b.dataset.n) === marbleCount);
     b.disabled = race.state === 'running';
   }
-  for (const c of chips.querySelectorAll<HTMLButtonElement>('button')) c.disabled = !ready;
+  for (const box of chipBoxes) for (const c of box.querySelectorAll<HTMLButtonElement>('button')) c.disabled = !ready;
   stage.classList.toggle('sandboxing', sandbox && ready);
   q<HTMLElement>('.panel').classList.toggle('racing', !ready);
 }
@@ -251,28 +272,34 @@ function updateControls(): void {
 // ------------------------------------------------------------------ betting
 
 function renderChips(): void {
-  chips.replaceChildren(
-    ...race.marbles.map((m) => {
-      const b = document.createElement('button');
-      b.className = 'chip' + (bet === m.index ? ' on' : '');
-      b.innerHTML = `<i style="--c:${m.color}">${m.number}</i><span>${m.name}</span>`;
-      b.setAttribute('aria-pressed', String(bet === m.index));
-      b.disabled = race.state !== 'ready';
-      b.addEventListener('click', () => {
-        if (race.state !== 'ready') return;
-        bet = bet === m.index ? null : m.index;
-        renderer.highlight = bet;
-        sound.ding(m.index);
-        renderChips();
-        updateBoard();
-      });
-      return b;
-    }),
-  );
+  for (const box of chipBoxes) {
+    box.replaceChildren(
+      ...race.marbles.map((m) => {
+        const b = document.createElement('button');
+        b.className = 'chip' + (bet === m.index ? ' on' : '');
+        b.innerHTML = `<i style="--c:${m.color}">${m.number}</i><span>${m.name}</span>`;
+        b.setAttribute('aria-pressed', String(bet === m.index));
+        b.disabled = race.state !== 'ready';
+        b.addEventListener('click', () => {
+          if (race.state !== 'ready') return;
+          bet = bet === m.index ? null : m.index;
+          renderer.highlight = bet;
+          if (bet === null && camMode === 'mine') camMode = 'follow';
+          sound.ding(m.index);
+          renderChips();
+          updateBoard();
+          updateControls();
+        });
+        return b;
+      }),
+    );
+  }
   const pick = bet !== null ? race.marbles[bet] : undefined;
-  const record = score.bets > 0 ? ` · your record ${score.wins}/${score.bets}` : '';
-  const idle = race.state === 'ready' ? 'Pick a favourite before the gate opens' : 'No bet on this race';
-  betNote.textContent = pick ? `You’re backing ${pick.name} (No. ${pick.number})${record}` : idle + record;
+  const record = score.bets > 0 ? ` · wins ${score.wins}/${score.bets}` : '';
+  const idle = race.state === 'ready' ? 'Pick a marble to cheer for: it glows gold during the race' : 'Not cheering for anyone this race';
+  betNote.textContent = pick ? `You’re cheering for ${pick.name} (No. ${pick.number})${record}` : idle + record;
+  const sub = startCard.querySelector('.start-sub');
+  if (sub) sub.textContent = pick ? `Go, ${pick.name}! Open the gate when you’re ready.` : 'Cheer for a marble, then open the gate.';
 }
 
 // ------------------------------------------------------------------ leaderboard
@@ -318,13 +345,14 @@ function updateBoard(): void {
     }
   });
   clockEl.textContent = `${(race.time / 1000).toFixed(2)} s`;
+  const mine = bet !== null ? standings.findIndex((m) => m.index === bet) : -1;
   ticker.innerHTML =
     race.state === 'ready'
       ? ''
       : standings
           .slice(0, 3)
-          .map((m, i) => `<span><b>${i + 1}</b><i style="--c:${m.color}">${m.number}</i>${m.name}</span>`)
-          .join('');
+          .map((m, i) => `<span class="${m.index === bet ? 'mine' : ''}"><b>${i + 1}</b><i style="--c:${m.color}">${m.number}</i>${m.name}</span>`)
+          .join('') + (mine >= 3 ? `<span class="mine"><b>${mine + 1}</b>★ ${race.marbles[bet ?? 0]?.name ?? ''}</span>` : '');
 }
 
 // ------------------------------------------------------------------ toy parts list
@@ -341,7 +369,8 @@ function renderParts(): void {
       const built = toy.parts.get(p);
       const sources = (byPart.get(p) ?? []).map((id) => CONTRAPTIONS[id].label).join(' / ');
       li.className = built ? 'built' : '';
-      li.innerHTML = built ? `<b>${PART_NAMES[p]}</b><span><i style="--c:${built.byColor}"></i>${built.by}</span>` : `<b>${PART_NAMES[p]}</b><span>${sources}</span>`;
+      li.innerHTML = `<b>${PART_NAMES[p]}</b>${built ? `<i style="--c:${built.byColor}"></i>` : ''}`;
+      li.title = built ? `Made when ${built.by} tripped the ${sources}` : `Made by the ${sources}`;
       return li;
     }),
   );
@@ -364,7 +393,56 @@ function toast(html: string, color: string): void {
 
 // ------------------------------------------------------------------ race events
 
-const notes: Record<ContraptionId, number> = { dominoes: 0, seesaw: 2, trampoline: 4, wheel: 4, funnel: 5, conveyor: 7, bucket: 9, train: 11, bell: 12 };
+const notes: Record<ContraptionId, number> = {
+  dominoes: 0,
+  seesaw: 2,
+  trampoline: 4,
+  wheel: 4,
+  funnel: 5,
+  conveyor: 7,
+  bucket: 9,
+  train: 11,
+  xylophone: 12,
+  drawbridge: 7,
+  switch: 9,
+  trapdoor: 4,
+  lock: 2,
+  plinko: 11,
+  bell: 12,
+};
+const XYLO_NOTES = [0, 2, 4, 5, 7, 9, 11];
+
+function twistToast(kind: TwistKind, m: Marble, count: number | undefined, now: number): void {
+  const mine = m.index === bet;
+  const name = `<b>${m.name}</b>`;
+  switch (kind) {
+    case 'drawbridge':
+      toast(`🌉 Drawbridge up! ${name} has to wait while the pack catches up`, m.color);
+      break;
+    case 'switch':
+      toast(`🔀 Plot twist! The switch sends leader ${name} the scenic way`, m.color);
+      sound.boing();
+      break;
+    case 'trapdoor':
+      toast(`🕳️ Trapdoor shortcut for ${name}!`, m.color);
+      break;
+    case 'lock':
+      toast(`🔒 The last-chance lock holds ${name} until the pack arrives`, m.color);
+      break;
+    case 'lockOpen':
+      toast(`🔓 The lock tips ${count ?? 0} marble${count === 1 ? '' : 's'} into the plinko!`, m.color);
+      sound.pop();
+      break;
+    case 'lead':
+      // Leads can flicker back and forth; announce calmly.
+      if (now - lastLeadToast < 2500 || (m.index === lastLeadMarble && now - lastLeadToast < 8000)) return;
+      lastLeadToast = now;
+      lastLeadMarble = m.index;
+      toast(mine ? `📣 Your marble ${name} takes the lead!` : `🔄 ${name} takes the lead!`, m.color);
+      if (mine) sound.ding(12);
+      break;
+  }
+}
 
 function handleEvents(now: number): void {
   for (const e of race.drain()) {
@@ -374,7 +452,8 @@ function handleEvents(now: number): void {
         if (!m || e.id === 'bell') break;
         const def = CONTRAPTIONS[e.id];
         sound.ding(notes[e.id]);
-        toy.build(def.part, now, m.name, m.color, e.id === 'wheel' ? 'gear' : e.id === 'trampoline' ? 'spring' : undefined);
+        const arrive = renderer.fireMachine(e.id, def.part, m.color, now);
+        toy.build(def.part, now, m.name, m.color, e.id === 'wheel' ? 'gear' : e.id === 'trampoline' ? 'spring' : undefined, arrive);
         renderer.burst(e.x, e.y, 'spark', 16, ['#ffcf4a', '#fff3c4', m.color], 4);
         toast(`<b>${def.label}</b> built the <b>${PART_NAMES[def.part]}</b><span> · tripped by ${m.name}</span>`, m.color);
         renderParts();
@@ -383,6 +462,15 @@ function handleEvents(now: number): void {
       case 'hit':
         sound.click(e.strength, e.kind);
         break;
+      case 'note':
+        renderer.noteHitAt(e.k, now);
+        sound.ding(XYLO_NOTES[e.k] ?? 0);
+        break;
+      case 'twist': {
+        const m = race.marbles[e.marble];
+        if (m) twistToast(e.kind, m, e.count, now);
+        break;
+      }
       case 'boing':
         sound.boing();
         renderer.burst(e.x, e.y + 10, 'spark', 4, ['#f5b5c8', '#fff'], 2);
@@ -426,9 +514,29 @@ function onWinner(m: Marble, now: number): void {
   photoPending = true;
   photoSub.innerHTML = `<b style="color:${m.color}">${m.name}</b> · No. ${m.number} · ${(m.finishTime / 1000).toFixed(2)} s`;
   toy.finalizeHeart(m.lane === 'wheel' ? 'gear' : m.lane === 'trampoline' ? 'spring' : null, now);
-  toy.wrap(now, m.name, m.color);
+  const mine = m.index === bet;
+  toy.wrap(now, m.name, m.color, mine);
   renderParts();
   toast(`🎁 The robot pops out gift-wrapped for <b>${m.name}</b>!`, m.color);
+  if (mine) cheerCelebration(m);
+}
+
+function cheerCelebration(m: Marble): void {
+  // Extra fireworks over the finish for the marble you cheered for.
+  cheerWin.innerHTML = `<div><span>🎉</span><b>Your marble won!</b><em>${m.name} · No. ${m.number}</em></div>`;
+  cheerWin.hidden = false;
+  window.setTimeout(() => (cheerWin.hidden = true), 4200);
+  const gold = ['#ffcf4a', '#fff3c4', '#f7e08b', m.color, '#ffffff'];
+  for (let i = 0; i < 7; i++) {
+    window.setTimeout(() => {
+      const x = FINISH_X + (Math.random() - 0.3) * 420;
+      const y = FINISH_Y - 140 - Math.random() * 160;
+      renderer.burst(x, y, 'spark', 34, gold, 6);
+      renderer.burst(x, y, 'confetti', 30, gold, 4);
+      sound.ding(12 + (i % 3) * 4);
+    }, 350 + i * 380);
+  }
+  window.setTimeout(() => sound.fanfare(), 1500);
 }
 
 function showResults(): void {
@@ -445,8 +553,8 @@ function showResults(): void {
       saveScore();
       betLine =
         pick.place === 1
-          ? `<p class="win">Your bet on ${pick.name} came in first! Record ${score.wins}/${score.bets}</p>`
-          : `<p>Your pick ${pick.name} finished ${ordinal(pick.place)}. Record ${score.wins}/${score.bets}</p>`;
+          ? `<p class="win">★ ${pick.name}, your marble, won! Your cheers paid off: ${score.wins}/${score.bets}</p>`
+          : `<p>★ ${pick.name}, your marble, finished ${ordinal(pick.place)}. Cheer wins: ${score.wins}/${score.bets}</p>`;
     }
   }
   const medals = ['🥇', '🥈', '🥉'];
@@ -494,7 +602,10 @@ function updateCamera(dt: number): void {
     if (manualPan) p = manualPan;
     else if (race.state === 'ready') p = { x: 330, y: 230 };
     else if (pulseUntil > performance.now() || race.state === 'finished') p = { x: FINISH_X + 40, y: FINISH_Y + 20 };
-    else {
+    else if (camMode === 'mine' && bet !== null && race.marbles[bet]) {
+      const b = race.marbles[bet] as Marble;
+      p = b.finished ? { x: FINISH_X + 40, y: FINISH_Y + 20 } : { x: b.body.position.x, y: b.body.position.y + 40 };
+    } else {
       const l = race.leader();
       p = l.finished ? { x: FINISH_X + 40, y: FINISH_Y + 20 } : { x: l.body.position.x, y: l.body.position.y + 40 };
     }

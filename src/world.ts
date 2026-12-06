@@ -7,7 +7,7 @@ import { mulberry32, range, shuffle, type Rng } from './rng';
 const { Engine, Bodies, Body, Composite, Constraint, Events } = Matter;
 
 export const WORLD_W = 1000;
-export const WORLD_H = 2240;
+export const WORLD_H = 4620;
 export const MARBLE_R = 14;
 /** Physics step in ms: two steps per 60 Hz frame. */
 export const STEP_MS = 1000 / 120;
@@ -33,7 +33,22 @@ export const MARBLE_ROSTER = [
   { name: 'Figgy', color: '#d973b5' },
 ] as const;
 
-export type ContraptionId = 'dominoes' | 'seesaw' | 'trampoline' | 'wheel' | 'funnel' | 'conveyor' | 'bucket' | 'train' | 'bell';
+export type ContraptionId =
+  | 'dominoes'
+  | 'seesaw'
+  | 'trampoline'
+  | 'wheel'
+  | 'funnel'
+  | 'conveyor'
+  | 'bucket'
+  | 'train'
+  | 'xylophone'
+  | 'drawbridge'
+  | 'switch'
+  | 'trapdoor'
+  | 'lock'
+  | 'plinko'
+  | 'bell';
 
 export const CONTRAPTIONS: Record<ContraptionId, { label: string; part: PartId }> = {
   dominoes: { label: 'Domino run', part: 'feet' },
@@ -44,10 +59,16 @@ export const CONTRAPTIONS: Record<ContraptionId, { label: string; part: PartId }
   conveyor: { label: 'Conveyor belt', part: 'arms' },
   bucket: { label: 'Bucket counterweight', part: 'head' },
   train: { label: 'Toy-train ramp', part: 'face' },
+  xylophone: { label: 'Xylophone stairs', part: 'bowtie' },
+  drawbridge: { label: 'Drawbridge', part: 'key' },
+  switch: { label: 'Flip-flop switch', part: 'stripes' },
+  trapdoor: { label: 'Trapdoor zigzag', part: 'skates' },
+  lock: { label: 'Last-chance lock', part: 'medal' },
+  plinko: { label: 'Plinko board', part: 'dots' },
   bell: { label: 'Finish bell', part: 'antenna' },
 };
 
-export type PartId = 'feet' | 'legs' | 'heart' | 'torso' | 'arms' | 'head' | 'face' | 'antenna';
+export type PartId = 'feet' | 'legs' | 'heart' | 'torso' | 'arms' | 'head' | 'face' | 'bowtie' | 'key' | 'stripes' | 'skates' | 'medal' | 'dots' | 'antenna';
 
 export type SegKind = 'wood' | 'brass' | 'rail' | 'shelf';
 export interface Segment {
@@ -78,11 +99,15 @@ export interface Marble {
   finishTime: number;
   place: number;
   lane: 'trampoline' | 'wheel' | null;
+  route: 'express' | 'scenic' | null;
+  merged: boolean;
   triggered: ContraptionId[];
   bestProgress: number;
   bestAt: number;
   nudges: number;
   nudgedAt: number;
+  anchor: Vec;
+  anchorAt: number;
   trail: Vec[];
   prevX: number;
 }
@@ -95,7 +120,22 @@ export type RaceEvent =
   | { type: 'toot'; x: number; y: number }
   | { type: 'nudge'; marble: number; x: number; y: number }
   | { type: 'finish'; marble: number; place: number; time: number }
+  | { type: 'note'; k: number; x: number; y: number }
+  | { type: 'twist'; kind: TwistKind; marble: number; x: number; y: number; count?: number }
   | { type: 'gate' };
+
+export type TwistKind = 'drawbridge' | 'switch' | 'trapdoor' | 'lock' | 'lockOpen' | 'lead';
+
+export interface Door {
+  /** Hinge point, length and the closed and open angles of a swinging door. */
+  hx: number;
+  hy: number;
+  len: number;
+  closed: number;
+  open: number;
+  angle: number;
+  body: MBody;
+}
 
 export interface Domino {
   body: MBody;
@@ -124,7 +164,36 @@ const PATH: Vec[] = [
   { x: 220, y: 1712 },
   { x: 760, y: 1806 },
   { x: 760, y: 2010 },
-  { x: 330, y: 2124 },
+  { x: 160, y: 2096 },
+  { x: 90, y: 2170 },
+  { x: 880, y: 2460 },
+  { x: 935, y: 2572 },
+  { x: 270, y: 2640 },
+  { x: 220, y: 2745 }, // the switch
+  { x: 110, y: 3165 }, // where the express and scenic routes meet again
+  { x: 930, y: 3252 },
+  { x: 945, y: 3335 },
+  { x: 110, y: 3405 },
+  { x: 55, y: 3485 },
+  { x: 890, y: 3555 },
+  { x: 945, y: 3635 },
+  { x: 110, y: 3705 },
+  { x: 55, y: 3785 },
+  { x: 890, y: 3855 },
+  { x: 820, y: 3940 },
+  { x: 720, y: 4445 },
+  { x: 230, y: 4512 },
+];
+const SWITCH_SEG = 17;
+/** The scenic route from the switch through the pinball bay, measured as part of the switch segment. */
+const SCENIC: Vec[] = [
+  { x: 220, y: 2745 },
+  { x: 300, y: 2800 },
+  { x: 640, y: 2840 },
+  { x: 760, y: 2990 },
+  { x: 950, y: 3085 },
+  { x: 560, y: 3125 },
+  { x: 560, y: 3180 },
 ];
 const PATH_LEN: number[] = [0];
 for (let i = 1; i < PATH.length; i++) {
@@ -133,8 +202,17 @@ for (let i = 1; i < PATH.length; i++) {
   PATH_LEN.push((PATH_LEN[i - 1] as number) + Math.hypot(b.x - a.x, b.y - a.y));
 }
 export const TRACK_LENGTH = PATH_LEN[PATH_LEN.length - 1] as number;
-export const FINISH_X = 330;
-export const FINISH_Y = 2040;
+const SCENIC_LEN: number[] = [0];
+for (let i = 1; i < SCENIC.length; i++) {
+  const a = SCENIC[i - 1] as Vec;
+  const b = SCENIC[i] as Vec;
+  SCENIC_LEN.push((SCENIC_LEN[i - 1] as number) + Math.hypot(b.x - a.x, b.y - a.y));
+}
+const SCENIC_TOTAL = SCENIC_LEN[SCENIC_LEN.length - 1] as number;
+export const FINISH_X = 230;
+export const FINISH_Y = 4400;
+const SC_END = 560;
+const LOCK = { xl: 700, xr: 952, y: 3962, yr: 3945 };
 
 // Geometry shared with the renderer.
 export const GEOM = {
@@ -150,9 +228,27 @@ export const GEOM = {
   bucket: { xl: 874, xr: 952, yTop: 1150, yBottom: 1400, depth: 64, pulley: { x: 913, y: 1010 }, weightX: 990 },
   track: { a: { x: 975, y: 1560 }, b: { x: 240, y: 1600 } },
   r4: { a: { x: 40, y: 1690 }, b: { x: 760, y: 1820 } },
-  r5: { a: { x: 965, y: 1980 }, b: { x: 330, y: 2140 } },
-  tray: { a: { x: 336, y: 2140 }, b: { x: 40, y: 2166 } },
-  bell: { x: FINISH_X, y: 1985 },
+  r5: { a: { x: 965, y: 1980 }, b: { x: 150, y: 2110 } },
+  xylo: { x0: 110, y0: 2190, dx: 118, dy: 46, w: 112, n: 7, angle: 0.06 },
+  bridge: { hx: 540, hy: 2622, len: 100 },
+  switchPivot: { x: 220, y: 2750, len: 150, tilt: 0.4 },
+  bumpers: [
+    { x: 700, y: 2930 },
+    { x: 860, y: 2925 },
+    { x: 790, y: 3005 },
+    { x: 905, y: 3040 },
+  ],
+  zig: [
+    { a: { x: 960, y: 3345 }, b: { x: 100, y: 3415 }, door: { from: 310, to: 230 } },
+    { a: { x: 40, y: 3495 }, b: { x: 900, y: 3565 } },
+    { a: { x: 960, y: 3645 }, b: { x: 100, y: 3715 }, door: { from: 460, to: 380 } },
+    { a: { x: 40, y: 3795 }, b: { x: 900, y: 3865 } },
+  ],
+  lock: LOCK,
+  plinko: { y0: 4030, dy: 52, rows: 8, x0: 300, dx: 64 },
+  final: { a: { x: 960, y: 4470 }, b: { x: 40, y: 4535 } },
+  bell: { x: FINISH_X, y: 4350 },
+  bench: { x: 120, y: 4460 },
 } as const;
 
 const TRAIN_W = 116;
@@ -228,6 +324,27 @@ export class Race {
   dominoesDone = false;
   fanFlow = 0;
 
+  // Lower factory.
+  xyloBars: MBody[] = [];
+  bridge!: Door;
+  bridgePhase: 'down' | 'raising' | 'up' | 'lowering' = 'down';
+  bridgeTimer = 0;
+  bridgeTwisted = false;
+  flipper!: MBody;
+  switchState: 'express' | 'scenic' = 'scenic';
+  switchAngle = 0;
+  switchCount = 0;
+  doors: (Door & { phase: 'closed' | 'opening' | 'open' | 'closing'; timer: number })[] = [];
+  private fellThrough = new Set<string>();
+  lockDoor!: Door;
+  lockPhase: 'closed' | 'open' | 'closing' = 'closed';
+  lockFirstAt = -1;
+  lockTimer = 0;
+  lockCycles = 0;
+  leaderIndex = -1;
+  leadChanges = 0;
+  twists = 0;
+
   constructor(opts: RaceOptions) {
     this.seed = opts.seed;
     this.rng = mulberry32(opts.seed);
@@ -279,7 +396,7 @@ export class Race {
     this.segments.pop();
     this.wall({ x: 980, y: -200 }, { x: 980, y: WORLD_H }, 40, 'wood');
     this.segments.pop();
-    this.wall({ x: 0, y: 2210 }, { x: 1000, y: 2210 }, 40, 'wood');
+    this.wall({ x: 0, y: WORLD_H - 10 }, { x: 1000, y: WORLD_H - 10 }, 40, 'wood');
     this.segments.pop();
 
     this.wall(g.ramp1.a, g.ramp1.b, 16, 'wood');
@@ -299,7 +416,7 @@ export class Race {
     this.wall(g.track.a, g.track.b, 16, 'rail');
     this.wall(g.r4.a, g.r4.b, 16, 'wood');
     this.wall(g.r5.a, g.r5.b, 16, 'wood');
-    this.wall(g.tray.a, g.tray.b, 16, 'wood');
+    this.buildLowerFactory();
 
     // Brass pegs and spinning gears above the last ramp.
     const r = this.rng;
@@ -339,6 +456,131 @@ export class Race {
         slot++;
       }
     }
+  }
+
+  private doorBody(hx: number, hy: number, len: number, angle: number, t = 16): MBody {
+    const body = Bodies.rectangle(hx + (Math.cos(angle) * len) / 2, hy + (Math.sin(angle) * len) / 2, len, t, {
+      isStatic: true,
+      angle,
+      label: 'door',
+      friction: 0.02,
+      restitution: 0.2,
+      chamfer: { radius: 5 },
+      collisionFilter: { category: CAT_WALL, mask: CAT_MARBLE },
+    });
+    this.add(body);
+    return body;
+  }
+
+  private setDoor(d: Door, angle: number): void {
+    d.angle = angle;
+    Body.setPosition(d.body, { x: d.hx + (Math.cos(angle) * d.len) / 2, y: d.hy + (Math.sin(angle) * d.len) / 2 }, true);
+    Body.setAngle(d.body, angle, true);
+  }
+
+  private buildLowerFactory(): void {
+    const g = GEOM;
+    const r = this.rng;
+    // Xylophone stairs: bars that ring a note when a marble lands.
+    for (let k = 0; k < g.xylo.n; k++) {
+      const bar = Bodies.rectangle(g.xylo.x0 + k * g.xylo.dx, g.xylo.y0 + k * g.xylo.dy, g.xylo.w, 12, {
+        isStatic: true,
+        angle: g.xylo.angle,
+        label: 'xylo',
+        restitution: 0.45,
+        chamfer: { radius: 5 },
+        collisionFilter: { category: CAT_WALL, mask: CAT_MARBLE },
+      });
+      bar.plugin = { note: k };
+      this.xyloBars.push(bar);
+      this.add(bar);
+    }
+
+    // Drawbridge ramp.
+    const br = g.bridge;
+    this.wall({ x: 960, y: 2580 }, { x: br.hx, y: br.hy }, 16, 'wood');
+    this.wall({ x: br.hx - br.len, y: br.hy + 10 }, { x: 260, y: 2650 }, 16, 'wood');
+    const bClosed = Math.atan2(10, -br.len);
+    this.bridge = { hx: br.hx, hy: br.hy, len: br.len, closed: bClosed, open: Math.PI * 1.5, angle: bClosed, body: this.doorBody(br.hx, br.hy, br.len, bClosed) };
+    this.bridgePhase = r() < 0.5 ? 'down' : 'up';
+    this.bridgeTimer = range(r, 600, 2600);
+    if (this.bridgePhase === 'up') this.setDoor(this.bridge, this.bridge.open);
+
+    // Flip-flop switch: every marble that passes flips it for the next one.
+    const sp = g.switchPivot;
+    this.switchState = r() < 0.5 ? 'express' : 'scenic';
+    this.switchAngle = this.switchState === 'express' ? -sp.tilt : sp.tilt;
+    this.flipper = Bodies.rectangle(sp.x, sp.y, sp.len, 12, {
+      isStatic: true,
+      angle: this.switchAngle,
+      label: 'flipper',
+      friction: 0.02,
+      chamfer: { radius: 5 },
+      collisionFilter: { category: CAT_WALL, mask: CAT_MARBLE },
+    });
+    this.add(this.flipper);
+    // Express chute on the left, scenic route through the pinball bay on the right.
+    this.wall({ x: 205, y: 2815 }, { x: 205, y: 3110 }, 12, 'wood');
+    this.wall({ x: 300, y: 2810 }, { x: 640, y: 2850 }, 16, 'wood');
+    this.wall({ x: 585, y: 2868 }, { x: 585, y: 3068 }, 12, 'brass');
+    for (const b of g.bumpers) {
+      this.add(
+        Bodies.circle(b.x, b.y, 18, {
+          isStatic: true,
+          label: 'bumper',
+          restitution: 1,
+          collisionFilter: { category: CAT_WALL, mask: CAT_MARBLE },
+        }),
+      );
+    }
+    this.wall({ x: 955, y: 3095 }, { x: SC_END, y: 3125 }, 16, 'wood');
+    this.wall({ x: 40, y: 3175 }, { x: 900, y: 3261 }, 16, 'wood');
+
+    // Zigzag tower with trapdoor shortcuts.
+    for (const z of g.zig) {
+      if (!('door' in z) || !z.door) {
+        this.wall(z.a, z.b, 16, 'wood');
+        continue;
+      }
+      const yAt = (x: number) => lerp(z.a.y, z.b.y, (x - z.a.x) / (z.b.x - z.a.x));
+      const { from, to } = z.door;
+      this.wall(z.a, { x: from, y: yAt(from) }, 16, 'wood');
+      this.wall({ x: to, y: yAt(to) }, z.b, 16, 'wood');
+      const len = Math.hypot(from - to, yAt(from) - yAt(to));
+      const closed = Math.atan2(yAt(to) - yAt(from), to - from);
+      const body = this.doorBody(from, yAt(from), len, closed);
+      this.doors.push({ hx: from, hy: yAt(from), len, closed, open: Math.PI / 2, angle: closed, body, phase: 'closed', timer: range(r, 400, 3000) });
+    }
+
+    // Last-chance lock: a basin with a trapdoor floor.
+    const lk = g.lock;
+    this.wall({ x: lk.xl - 10, y: 3885 }, { x: lk.xl - 10, y: 3970 }, 12, 'brass');
+    const lClosed = Math.atan2(lk.yr - lk.y, lk.xr - lk.xl);
+    this.lockDoor = { hx: lk.xl, hy: lk.y, len: Math.hypot(lk.xr - lk.xl, lk.yr - lk.y), closed: lClosed, open: Math.PI / 2, angle: lClosed, body: this.doorBody(lk.xl, lk.y, Math.hypot(lk.xr - lk.xl, lk.yr - lk.y), lClosed) };
+
+    // Plinko board.
+    const pk = g.plinko;
+    for (let row = 0; row < pk.rows; row++) {
+      const y = pk.y0 + row * pk.dy;
+      const odd = row % 2 === 1;
+      const count = 10;
+      for (let k = 0; k < count; k++) {
+        const x = pk.x0 + (odd ? pk.dx / 2 : 0) + k * pk.dx + range(r, -3, 3);
+        this.pegs.push({ x, y });
+        this.add(
+          Bodies.circle(x, y, 7, {
+            isStatic: true,
+            label: 'brass',
+            restitution: 0.5,
+            friction: 0.01,
+            collisionFilter: { category: CAT_WALL, mask: CAT_MARBLE },
+          }),
+        );
+      }
+    }
+    this.wall({ x: 270, y: 4000 }, { x: 270, y: 4465 }, 12, 'wood');
+    // The home straight and the finish tray.
+    this.wall(g.final.a, g.final.b, 16, 'wood');
   }
 
   private buildContraptions(): void {
@@ -521,7 +763,7 @@ export class Race {
         // matter-js friction makes slow balls stick on slopes, so marbles glide; the renderer spins them.
         friction: 0,
         frictionStatic: 0,
-        frictionAir: range(r, 0.004, 0.009),
+        frictionAir: range(r, 0.0055, 0.0065),
         collisionFilter: { category: CAT_MARBLE, mask: CAT_WALL | CAT_MARBLE | CAT_PART },
       });
       body.plugin = { marble: i };
@@ -538,11 +780,15 @@ export class Race {
         finishTime: 0,
         place: 0,
         lane: null,
+        route: null,
+        merged: false,
         triggered: [],
         bestProgress: 0,
         bestAt: 0,
         nudges: 0,
         nudgedAt: 0,
+        anchor: { x, y },
+        anchorAt: 0,
         trail: [],
         prevX: x,
       });
@@ -603,7 +849,136 @@ export class Race {
 
     this.updateBucket(dt);
     this.updateTrain(dt);
+    this.updateLower(dt);
     this.bellSwing *= 0.985;
+  }
+
+  private inBox(m: Marble, x0: number, x1: number, y0: number, y1: number): boolean {
+    const p = m.body.position;
+    return !m.finished && p.x > x0 && p.x < x1 && p.y > y0 && p.y < y1;
+  }
+
+  private inBasin(m: Marble): boolean {
+    return this.inBox(m, GEOM.lock.xl - 5, 958, GEOM.lock.y - 87, GEOM.lock.y);
+  }
+
+  private updateLower(dt: number): void {
+    const r = this.rng;
+    // Drawbridge.
+    const b = this.bridge;
+    this.bridgeTimer -= dt;
+    switch (this.bridgePhase) {
+      case 'down':
+        if (this.bridgeTimer <= 0 && !this.marbles.some((m) => this.inBox(m, 425, 548, 2550, 2660))) {
+          this.bridgePhase = 'raising';
+          this.bridgeTimer = 450;
+          this.bridgeTwisted = false;
+        }
+        break;
+      case 'raising':
+        this.setDoor(b, lerp(b.closed, b.open, ease(1 - this.bridgeTimer / 450)));
+        if (this.bridgeTimer <= 0) {
+          this.bridgePhase = 'up';
+          this.bridgeTimer = range(r, 2600, 3800);
+        }
+        break;
+      case 'up':
+        if (this.bridgeTimer <= 0) {
+          this.bridgePhase = 'lowering';
+          this.bridgeTimer = 450;
+        }
+        break;
+      case 'lowering':
+        this.setDoor(b, lerp(b.open, b.closed, ease(1 - this.bridgeTimer / 450)));
+        if (this.bridgeTimer <= 0) {
+          this.bridgePhase = 'down';
+          this.bridgeTimer = range(r, 2200, 3200);
+        }
+        break;
+    }
+    if (this.bridgePhase === 'up' && !this.bridgeTwisted) {
+      const held = this.marbles.filter((m) => this.inBox(m, 545, 700, 2540, 2625));
+      const leader = held.find((m) => m.index === this.leaderIndex);
+      if (leader) {
+        this.bridgeTwisted = true;
+        this.twist('drawbridge', leader);
+      }
+    }
+
+    // Flip-flop switch.
+    const target = this.switchState === 'express' ? -GEOM.switchPivot.tilt : GEOM.switchPivot.tilt;
+    this.switchAngle += clamp(target - this.switchAngle, -0.012 * dt, 0.012 * dt);
+    Body.setAngle(this.flipper, this.switchAngle, true);
+    Body.setPosition(this.flipper, { x: GEOM.switchPivot.x, y: GEOM.switchPivot.y }, true);
+
+    // Trapdoors.
+    for (const d of this.doors) {
+      d.timer -= dt;
+      if (d.phase === 'closed' && d.timer <= 0) {
+        d.phase = 'opening';
+        d.timer = 150;
+      } else if (d.phase === 'opening') {
+        this.setDoor(d, lerp(d.closed, d.open, ease(1 - d.timer / 150)));
+        if (d.timer <= 0) {
+          d.phase = 'open';
+          d.timer = range(r, 700, 1100);
+        }
+      } else if (d.phase === 'open' && d.timer <= 0) {
+        d.phase = 'closing';
+        d.timer = 250;
+      } else if (d.phase === 'closing') {
+        this.setDoor(d, lerp(d.open, d.closed, ease(1 - d.timer / 250)));
+        if (d.timer <= 0) {
+          d.phase = 'closed';
+          d.timer = range(r, 2200, 3600);
+        }
+      }
+    }
+
+    // Last-chance lock.
+    const lk = this.lockDoor;
+    this.lockTimer -= dt;
+    if (this.lockPhase === 'closed') {
+      const waiting = this.marbles.filter((m) => this.inBasin(m));
+      if (waiting.length > 0) {
+        if (this.lockFirstAt < 0) {
+          this.lockFirstAt = this.time;
+          const first = waiting[0] as Marble;
+          this.trigger('lock', first);
+          if (this.lockCycles === 0) this.twist('lock', this.marbles.find((m) => m.index === this.leaderIndex && this.inBasin(m)) ?? first);
+        }
+        const remaining = this.marbles.filter((m) => !m.finished && m.body.position.y < GEOM.lock.y + 4).length;
+        const need = this.lockCycles === 0 ? Math.max(2, Math.ceil(remaining * 0.5)) : remaining;
+        const wait = this.lockCycles === 0 ? 9000 : 3500;
+        // Wait until the queue has stopped rolling before tipping.
+        const settled = waiting.every((m) => m.body.speed < 1.2);
+        if ((waiting.length >= need && settled) || this.time - this.lockFirstAt > wait) {
+          this.lockPhase = 'open';
+          this.lockTimer = 1200;
+          this.twist('lockOpen', waiting[0] as Marble, waiting.length);
+        }
+      }
+    } else if (this.lockPhase === 'open') {
+      this.setDoor(lk, Math.min(lk.open, lk.angle + dt * 0.005));
+      // Close only once nothing is above or below the door any more.
+      const clear = !this.marbles.some((m) => this.inBox(m, GEOM.lock.xl - 5, 958, GEOM.lock.y - 160, GEOM.lock.y + 270));
+      if (this.lockTimer <= 0 && clear) {
+        this.lockPhase = 'closing';
+      }
+    } else {
+      const a = Math.max(lk.closed, lk.angle - dt * 0.004);
+      this.setDoor(lk, a);
+      if (a <= lk.closed) {
+        this.lockPhase = 'closed';
+        this.lockFirstAt = -1;
+        this.lockCycles++;
+      }
+    }
+  }
+
+  private twist(kind: TwistKind, m: Marble, count?: number): void {
+    this.twists++;
+    this.events.push({ type: 'twist', kind, marble: m.index, x: m.body.position.x, y: m.body.position.y, count });
   }
 
   private marbleInBucket(m: Marble): boolean {
@@ -776,6 +1151,12 @@ export class Race {
           }
         }
         break;
+      case 'xylo':
+        if (starting) {
+          this.trigger('xylophone', m);
+          if (m.body.speed > 0.8) this.events.push({ type: 'note', k: (other.plugin.note as number) ?? 0, x: m.body.position.x, y: m.body.position.y });
+        }
+        break;
       case 'bumper':
         if (starting) {
           const dx = m.body.position.x - other.position.x;
@@ -805,6 +1186,33 @@ export class Race {
 
   private measure(m: Marble): void {
     const p = m.body.position;
+    if (m.route === 'scenic' && !m.merged) {
+      if (p.y > 3165) {
+        m.merged = true;
+      } else {
+        // Measure along the scenic route, scaled onto the switch segment.
+        let best = Infinity;
+        let along = 0;
+        for (let i = 0; i < SCENIC.length - 1; i++) {
+          const a = SCENIC[i] as Vec;
+          const b = SCENIC[i + 1] as Vec;
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const l2 = dx * dx + dy * dy;
+          const t = clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / l2, 0, 1);
+          const d = Math.hypot(a.x + dx * t - p.x, a.y + dy * t - p.y);
+          if (d < best) {
+            best = d;
+            along = (SCENIC_LEN[i] as number) + Math.sqrt(l2) * t;
+          }
+        }
+        m.seg = SWITCH_SEG;
+        const a = PATH[SWITCH_SEG] as Vec;
+        const b = PATH[SWITCH_SEG + 1] as Vec;
+        m.progress = (PATH_LEN[SWITCH_SEG] as number) + Math.hypot(b.x - a.x, b.y - a.y) * (along / SCENIC_TOTAL);
+        return;
+      }
+    }
     let best = m.seg;
     let bestD = Infinity;
     let bestT = 0;
@@ -835,7 +1243,9 @@ export class Race {
   private waitingAtGate(m: Marble): boolean {
     const p = m.body.position;
     const onBelt = p.x > 552 && p.x < 870 && p.y > 1060 && p.y < 1135;
-    return onBelt || this.marbleInBucket(m) || (this.bucketPhase !== 'waiting' && p.y > 1050 && p.y < 1135);
+    const atBridge = this.bridgePhase !== 'down' && p.x > 540 && p.x < 720 && p.y > 2540 && p.y < 2630;
+    const atLock = this.lockPhase === 'closed' && this.inBasin(m);
+    return onBelt || atBridge || atLock || this.marbleInBucket(m) || (this.bucketPhase !== 'waiting' && p.y > 1050 && p.y < 1135);
   }
 
   private afterStep(dt: number): void {
@@ -854,6 +1264,8 @@ export class Race {
       if (p.y > 1040 && p.y < 1100 && p.x > 600 && p.x < 700 && !m.triggered.includes('funnel')) m.triggered.push('funnel');
       if (p.x > 336 && p.y < 320 && !m.triggered.includes('dominoes')) m.triggered.push('dominoes');
     }
+
+    this.afterStepLower();
 
     for (const m of this.marbles) {
       const p = m.body.position;
@@ -894,7 +1306,10 @@ export class Race {
       const stuckFor = this.time - m.bestAt;
       if (outside || stuckFor > 6500) {
         this.rescue(m);
-      } else if (stuckFor > 2000 && m.body.speed < 0.6 && this.time - m.nudgedAt > 1200) {
+      } else if (Math.hypot(p.x - m.anchor.x, p.y - m.anchor.y) > 24 || this.waitingAtGate(m)) {
+        m.anchor = { x: p.x, y: p.y };
+        m.anchorAt = this.time;
+      } else if (stuckFor > 2000 && this.time - m.anchorAt > 1500 && this.time - m.nudgedAt > 1200) {
         const next = PATH[Math.min(PATH.length - 1, m.seg + 1)] as Vec;
         const dx = next.x - p.x;
         const d = Math.abs(dx) || 1;
@@ -914,6 +1329,48 @@ export class Race {
     // Safety: nobody waits forever.
     if (this.state === 'running' && this.time > 120000) {
       for (const m of this.marbles) if (!m.finished) this.rescue(m);
+    }
+  }
+
+  private afterStepLower(): void {
+    if (this.steps % 6 === 0 && this.state === 'running') {
+      const l = this.leader();
+      if (l.index !== this.leaderIndex) {
+        if (this.leaderIndex >= 0 && this.time > 4000 && !l.finished) {
+          this.leadChanges++;
+          this.events.push({ type: 'twist', kind: 'lead', marble: l.index, x: l.body.position.x, y: l.body.position.y });
+        }
+        this.leaderIndex = l.index;
+      }
+    }
+    for (const m of this.marbles) {
+      if (m.finished) continue;
+      const p = m.body.position;
+      if (!this.triggered.has('drawbridge') && p.x < 700 && p.y > 2540 && p.y < 2640) this.trigger('drawbridge', m);
+      // Which way did the switch send this marble?
+      if (m.route === null && p.y > 2790 && p.y < 3180) {
+        const route = p.x < 205 ? 'express' : p.x > 280 ? 'scenic' : null;
+        if (route) {
+          m.route = route;
+          if (route === 'express') m.merged = true;
+          this.switchCount++;
+          this.switchState = this.switchState === 'express' ? 'scenic' : 'express';
+          this.trigger('switch', m);
+          if (route === 'scenic' && m.index === this.leaderIndex) this.twist('switch', m);
+        }
+      }
+      // Trapdoor shortcuts.
+      this.doors.forEach((d, i) => {
+        const key = `${m.index}-${i}`;
+        if (this.fellThrough.has(key)) return;
+        if (p.x < d.hx + 4 && p.x > d.hx - d.len - 4 && p.y > d.hy + 18 && p.y < d.hy + 70) {
+          this.fellThrough.add(key);
+          this.trigger('trapdoor', m);
+          this.twist('trapdoor', m);
+        }
+      });
+      if (!this.triggered.has('trapdoor') && m.seg >= 26) this.trigger('trapdoor', m);
+      if (!this.triggered.has('plinko') && p.y > GEOM.plinko.y0 - 10 && p.x > 275 && p.y < GEOM.final.a.y) this.trigger('plinko', m);
     }
   }
 

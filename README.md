@@ -4,23 +4,34 @@ My [Advent of AI Slop](https://advent-of-slop.quesma.com) entry for day 6, “Go
 
 **Play:** https://luxipux.github.io/advent-of-slop-06-goldbergs-toy-factory/
 
-![Marbles queuing on the conveyor while the robot is half built](public/preview.png)
+![Marbles at the conveyor, toymaking machines at work and a half-built robot](public/preview.png)
 
-A cozy Rube Goldberg toy factory built as a marble run. Four to six named, numbered marbles race down a
-real 2D physics track. On the way they trip a domino run, a seesaw lever that sends each one to the
-trampoline or the spinning paddle wheel, a brass funnel, a conveyor belt, a bucket on a counterweight
-that works the belt gate, a toy train that shunts them along its ramp, a garden of brass pegs and gears, and
-the finish bell. Each contraption, the first time it is tripped, builds a piece of a wooden robot: feet, legs,
-heart (a spring if the winner took the trampoline lane, a gear if they took the wheel), body, arms, head, face
-and antenna. At the finish the robot pops out of a gift box with the winner’s name on its tag.
+A cozy Rube Goldberg toy factory built as a marble run, about 75 seconds from gate to bell. Four to six named,
+numbered marbles race down a real 2D physics track: a domino run, a seesaw lever that sends each marble to the
+trampoline or the spinning paddle wheel, a brass funnel, a conveyor belt, a bucket on a counterweight, a toy
+train, a peg-and-gear garden, xylophone stairs that play a tune, a drawbridge, a flip-flop switch (express chute
+or scenic pinball route), a zigzag tower with trapdoor shortcuts, a last-chance lock and a plinko board.
 
+**Plot twists** keep the lead changing: the drawbridge stops whoever arrives while it is up, the switch alternates
+marbles between the express and the scenic route, trapdoors open now and then for a lucky shortcut, and the
+last-chance lock holds the leaders until the pack catches up before tipping them into the plinko together.
+
+**Toymaking:** every contraption switches on a toymaking machine beside it (a saw, a lathe, a stamping press, a
+robot arm or a paint sprayer). The machine makes one part of a wooden robot and sends it in a brass capsule down
+the pneumatic tubes to the assembly bench at the finish, where the robot is put together in front of you: feet,
+legs, heart (a spring or a gear, after the winner’s lane), body, arms, head, face, bow tie, wind-up key, stripes,
+skates, medal, polka dots and antenna. When the winner rings the bell, the robot pops out of a gift box.
+
+- **Cheer for a marble** before the start (big Start card, or the panel): it glows gold with a pennant, an arrow
+  points to it when it is off screen, and the camera can follow it. If it wins: fireworks, a golden gift box and a
+  dancing robot. Your cheer record is kept in this browser.
 - **Start / Reset**: Reset replays the exact same race (seeded, fixed time step).
 - **🎲 Seed**: a new random race. The seed is in the address (`#kora-417`), so a race can be shared.
-- **Bet on a marble** before the gate opens; your record is kept in this browser.
-- **Slow-mo**, **Follow / Full view** camera (drag or scroll to look around), **Sound** (muted by default).
-- **Sandbox**: drag up to three pieces onto the track before the race (ramp, bumper, fan). Tap a piece to turn
-  it, and drag it off the track to remove it.
-- Live leaderboard, photo-finish polaroid, confetti and a results card.
+- **Slow-mo**, **camera** (follow the leader, follow your marble, or the whole factory; drag or scroll to look
+  around), **Sound** (muted by default).
+- **Sandbox**: drag up to three pieces onto the track before the race (ramp, bumper, fan). Tap a piece to turn it,
+  and drag it off the track to remove it.
+- Live leaderboard, twist and lead-change announcements, photo-finish polaroid, confetti and a results card.
 - Keyboard: Space start/reset, S slow-mo, C camera, N new race, M sound.
 
 All graphics are drawn in code on a canvas, and all sounds are synthesized with WebAudio: there are no image
@@ -36,9 +47,11 @@ or sound files apart from the share preview.
 ## How it was made
 
 Built in one session by **Claude Opus 5.5** (Anthropic), working as an agent in Claude (a cloud Linux workspace
-with shell, file and GitHub tools), from a single prompt by the repository owner. The agent designed the track,
-ran dozens of seeded races headlessly in Node to tune it until every race finished without jams, checked the page
-in a headless Chrome, and committed in four milestones.
+with shell, file and GitHub tools), from a prompt by the repository owner and a few follow-up requests (a longer
+track with plot twists, a clearer Start button, toymaking machines, cheering for a marble). The agent designed the
+track, ran hundreds of seeded races headlessly in Node to tune pacing (winner at about 73 s on average, about 12
+lead changes per race) until every race finished without jams, checked the page in a headless Chrome, and
+committed in milestones.
 
 Notes from the build:
 
@@ -48,8 +61,9 @@ Notes from the build:
 - matter-js friction makes slow balls stick on slopes, so the marbles glide without friction and the renderer
   spins them.
 
-Token usage at the time of writing (93 requests): about 24.6 million cached input tokens read, 253 thousand
-written to the cache, 188 uncached input tokens and 180 thousand output tokens.
+Token usage for the first version (93 requests): about 24.6 million cached input tokens read, 253 thousand
+written to the cache, 188 uncached input tokens and 180 thousand output tokens. The follow-up work (longer track,
+machines, cheering) used more on top of that, which was not measured separately.
 
 ## Commands
 
